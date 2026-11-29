@@ -3,9 +3,10 @@ __pycache__/
 .env
 .venv/
 .pytest_cache/
+.~lock.*#
 *.sqlite3*
-README.md
-tests/*
-pytest.ini
 freeswitch/conf/directory/default/employee-*.xml
 backups/
+tests/*
+pytest.ini
+README.md

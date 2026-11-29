@@ -107,6 +107,21 @@ def create_app(settings=None, store=None, run_worker=True):
         lifespan=lifespan,
     )
 
+    from application.admin_tables import TableBrowser, mount_admin_tables
+
+    if hasattr(store, "runtime"):
+        browser = TableBrowser(store.runtime.engine, "telephony")
+    else:
+        from sqlalchemy import create_engine
+        from sqlalchemy.engine import URL
+
+        browser = TableBrowser(
+            create_engine(URL.create("sqlite", database=str(store.path))),
+            "telephony",
+            table_names=("calls",),
+        )
+    mount_admin_tables(app, browser, dependencies=[Depends(authorize)])
+
     @app.get("/health")
     def health():
         return {"status": "ok"}

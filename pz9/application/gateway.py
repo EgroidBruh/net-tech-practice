@@ -1,12 +1,14 @@
 """Authenticated UI/API gateway. No business tables or database credentials."""
 
-import calendar, hashlib, hmac, json, os
+import calendar, hashlib, hmac, json, os, re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 import httpx
-from fastapi import FastAPI, Depends, HTTPException, Request, Response
+from fastapi import FastAPI, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
@@ -31,8 +33,20 @@ def localtime(value):
 
 
 templates.env.filters["localtime"] = localtime
+templates.env.filters["db_value"] = lambda value: (
+    json.dumps(value, ensure_ascii=False, indent=2)
+    if isinstance(value, (dict, list, bool))
+    else str(value)
+)
 security = HTTPBearer(auto_error=False)
 MANAGERS = {"ADMIN", "MANAGER"}
+ADMIN_SERVICES = {
+    "users": "Сотрудники и доступ",
+    "duty": "Графики и дежурства",
+    "incidents": "Инциденты и доставка",
+    "escalation": "Правила и эскалация",
+    "telephony": "Телефонное оповещение",
+}
 
 
 def token_for(request, credentials=None):
@@ -65,6 +79,12 @@ def current(
     credentials: HTTPAuthorizationCredentials | None = Depends(security),
 ):
     return auth_remote("GET", "/auth/me", token_for(request, credentials))
+
+
+def administrator(user=Depends(current)):
+    if user["role"] != "ADMIN":
+        raise HTTPException(403, "Панель администрирования доступна только ADMIN")
+    return user
 
 
 def csrf(token):
@@ -147,7 +167,8 @@ def forward(user, method, path, data=None):
 @app.exception_handler(HTTPException)
 async def http_error(request, exc):
     if exc.status_code == 401 and (
-        request.url.path == "/" or request.url.path.startswith("/ui")
+        request.url.path in ("/", "/admin")
+        or request.url.path.startswith(("/ui", "/admin/"))
     ):
         return RedirectResponse("/login", 303)
     return JSONResponse(
@@ -432,11 +453,86 @@ def home(request: Request, user=Depends(current)):
     return render(request, user, "home")
 
 
-@app.get("/admin/", include_in_schema=False)
-def admin_redirect(user=Depends(current)):
-    if user["role"] not in MANAGERS:
-        raise HTTPException(403, "Недостаточно прав")
-    return RedirectResponse("/ui/alerts", 303)
+def admin_context(request, user):
+    return {
+        "request": request,
+        "user": user,
+        "can_manage": True,
+        "page": "admin",
+        "csrf": csrf(request.cookies.get("session", "")),
+    }
+
+
+@app.get("/admin/", response_class=HTMLResponse, include_in_schema=False)
+def admin_index(request: Request, user=Depends(administrator)):
+    def catalog(item):
+        service, label = item
+        try:
+            return {**remote(service, "GET", "/admin/tables"), "label": label}
+        except HTTPException as exc:
+            return {"service": service, "label": label, "error": str(exc.detail)}
+
+    with ThreadPoolExecutor(max_workers=len(ADMIN_SERVICES)) as pool:
+        databases = list(pool.map(catalog, ADMIN_SERVICES.items()))
+    return templates.TemplateResponse(
+        request=request,
+        name="admin_index.html",
+        context={**admin_context(request, user), "databases": databases},
+    )
+
+
+@app.get(
+    "/admin/{service}/{table_name}",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
+def admin_table(
+    service: str,
+    table_name: str,
+    request: Request,
+    page: int = Query(default=1, ge=1, le=1_000_000),
+    page_size: int = Query(default=25, ge=1, le=100),
+    q: str = Query(default="", max_length=200),
+    sort: str | None = Query(default=None, max_length=100),
+    direction: str = Query(default="asc", pattern="^(asc|desc)$"),
+    user=Depends(administrator),
+):
+    if service not in ADMIN_SERVICES or not re.fullmatch(r"[a-z][a-z0-9_]*", table_name):
+        raise HTTPException(404, "База или таблица не найдена")
+    parameters = {
+        "page": page,
+        "page_size": page_size,
+        "q": q,
+        "direction": direction,
+    }
+    if sort:
+        parameters["sort"] = sort
+    table = remote(
+        service, "GET", f"/admin/tables/{table_name}?{urlencode(parameters)}"
+    )
+    for column in table["columns"]:
+        column["sort_url"] = str(
+            request.url.include_query_params(
+                sort=column["name"],
+                direction=(
+                    "desc"
+                    if table["sort"] == column["name"] and direction == "asc"
+                    else "asc"
+                ),
+                page=1,
+            )
+        )
+    return templates.TemplateResponse(
+        request=request,
+        name="admin_table.html",
+        context={
+            **admin_context(request, user),
+            "table": table,
+            "service_label": ADMIN_SERVICES[service],
+            "previous_url": str(request.url.include_query_params(page=table["page"] - 1)),
+            "next_url": str(request.url.include_query_params(page=table["page"] + 1)),
+        },
+    )
 
 
 @app.get("/ui/{page}", include_in_schema=False)

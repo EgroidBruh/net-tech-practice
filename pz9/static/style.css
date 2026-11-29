@@ -16,3 +16,7 @@ footer { margin-top: 2rem; }
 .calendar-day { min-height:120px;background:#fff;border:1px solid #dde3eb;padding:.5rem;overflow-wrap:anywhere; }
 section:has(.calendar-grid) { overflow-x:auto; }
 [data-chain-list] li { margin:.5rem 0; }
+.admin-records th { white-space: nowrap; }
+.admin-records td { min-width: 10rem; max-width: 26rem; }
+.admin-records details { width: 24rem; max-width: 70vw; }
+.admin-cell { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }

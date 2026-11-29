@@ -8,6 +8,7 @@ __pycache__
 **/__pycache__
 .pytest_cache
 *.docx
+.~lock.*#
 *.sqlite3*
 tests
 backups

@@ -113,6 +113,10 @@ def service_app(runtime, title, startup=None, worker=None):
 
     app = FastAPI(title=title, dependencies=[Depends(internal)], lifespan=lifespan)
 
+    from application.admin_tables import TableBrowser, mount_admin_tables
+
+    mount_admin_tables(app, TableBrowser(runtime.engine, runtime.kind))
+
     @app.get("/health")
     def health():
         with runtime.engine.connect() as c:

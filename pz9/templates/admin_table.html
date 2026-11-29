@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{% block content %}
+<nav aria-label="Навигация по базам данных"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/admin/">Администрирование</a></li><li class="breadcrumb-item active">{{ service_label }} · {{ table.database }}</li></ol></nav>
+<h1>{{ table.label }}</h1>
+<p><code>{{ table.name }}</code> · Найдено записей: <strong>{{ table.total }}</strong></p>
+<details class="card p-3 my-3">
+  <summary>Структура таблицы · {{ table.columns|length }} столбцов</summary>
+  <div class="table-responsive mt-3"><table class="table table-sm mb-0"><thead><tr><th>Столбец</th><th>Тип</th><th>Ограничения</th></tr></thead><tbody>
+  {% for column in table.columns %}
+  <tr><td><code>{{ column.name }}</code></td><td>{{ column.type }}</td><td>{% if column.primary_key %}PRIMARY KEY{% elif not column.nullable %}NOT NULL{% else %}NULL{% endif %}{% for target in column.foreign_keys %} · FK → {{ target }}{% endfor %}{% if column.hidden %} · Значения скрыты{% endif %}</td></tr>
+  {% endfor %}
+  </tbody></table></div>
+</details>
+<form method="get" class="row align-items-end g-3 my-3" role="search">
+  <div class="col-md-7"><label class="form-label" for="db-search">Поиск по значениям<input id="db-search" name="q" class="form-control" value="{{ table.q }}" maxlength="200" placeholder="UUID, email, статус или текст"></label></div>
+  <div class="col-md-2"><label class="form-label" for="db-page-size">На странице<select id="db-page-size" name="page_size" class="form-select">{% for size in [25,50,100] %}<option value="{{ size }}" {% if table.page_size==size %}selected{% endif %}>{{ size }}</option>{% endfor %}</select></label></div>
+  <input type="hidden" name="sort" value="{{ table.sort }}"><input type="hidden" name="direction" value="{{ table.direction }}">
+  <div class="col-md-3 d-flex gap-2 mb-2"><button class="btn btn-primary">Найти</button><a class="btn btn-outline-secondary" href="/admin/{{ table.service }}/{{ table.name }}">Сбросить</a></div>
+</form>
+<p class="small text-secondary">Нажмите на заголовок столбца для сортировки. Поиск не включает JSON, пароли и токены.</p>
+<div class="card admin-records table-responsive">
+<table class="table table-hover mb-0">
+  <thead><tr>{% for column in table.columns %}<th scope="col">{% if column.hidden %}<code>{{ column.name }}</code>{% else %}<a href="{{ column.sort_url }}">{{ column.name }}{% if table.sort==column.name %} {{ '↑' if table.direction=='asc' else '↓' }}{% endif %}</a>{% endif %}{% if column.primary_key %}<span class="badge text-bg-light border ms-1">PK</span>{% endif %}</th>{% endfor %}</tr></thead>
+  <tbody>{% for row in table.rows %}<tr>{% for column in table.columns %}{% set value=row[column.name] %}<td>{% if value is none %}<span class="text-secondary">NULL</span>{% elif column.hidden %}<span class="text-secondary">{{ value }}</span>{% else %}{% set text=value|db_value %}{% if text|length>120 %}<details><summary>{{ text[:100] }}…</summary><pre class="admin-cell mt-2 mb-0">{{ text }}</pre></details>{% else %}<span class="admin-cell">{{ text }}</span>{% endif %}{% endif %}</td>{% endfor %}</tr>{% else %}<tr><td colspan="{{ table.columns|length }}" class="text-center text-secondary py-5">{{ 'По вашему запросу записей нет.' if table.q else 'Таблица пока пуста.' }}</td></tr>{% endfor %}</tbody>
+</table>
+</div>
+<nav aria-label="Страницы таблицы" class="d-flex flex-wrap gap-3 justify-content-between align-items-center my-3">
+  <span class="text-secondary">Страница {{ table.page }} из {{ table.pages }}</span>
+  <div class="d-flex gap-2">{% if table.page>1 %}<a class="btn btn-outline-primary" href="{{ previous_url }}">← Назад</a>{% endif %}{% if table.page<table.pages %}<a class="btn btn-outline-primary" href="{{ next_url }}">Далее →</a>{% endif %}</div>
+</nav>
+{% endblock %}
