@@ -11,3 +11,8 @@ h1 { font-weight: 750; letter-spacing: -.035em; }
 td { overflow-wrap: anywhere; }
 a { text-underline-offset: 3px; }
 footer { margin-top: 2rem; }
+.form-label { display:block; }
+.calendar-grid { display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.35rem;min-width:700px; }
+.calendar-day { min-height:120px;background:#fff;border:1px solid #dde3eb;padding:.5rem;overflow-wrap:anywhere; }
+section:has(.calendar-grid) { overflow-x:auto; }
+[data-chain-list] li { margin:.5rem 0; }

@@ -2,3 +2,7 @@ fastapi==0.115.12
 uvicorn==0.34.2
 pydantic==2.12.3
 pydantic-settings==2.8.1
+SQLAlchemy==2.0.38
+psycopg[binary]==3.2.6
+
+httpx==0.28.1

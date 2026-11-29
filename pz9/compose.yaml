@@ -1,9 +1,24 @@
 name: duty-mvp
-x-app-environment: &app-environment
-  DATABASE_URL: postgresql+psycopg://duty:${POSTGRES_PASSWORD:-duty_dev_password}@db:5432/duty
-  UI_TIMEZONE: ${UI_TIMEZONE:-Asia/Yekaterinburg}
+x-internal: &internal
+  INTERNAL_TOKEN: ${INTERNAL_TOKEN:-local-development-token}
+  TELEPHONY_TOKEN: ${INTERNAL_TOKEN:-local-development-token}
+  USERS_URL: http://users:8000
+  DUTY_URL: http://duty:8000
+  INCIDENTS_URL: http://incidents:8000
+  ESCALATION_URL: http://escalation:8000
   TELEPHONY_URL: http://telephony:8001
-  TELEPHONY_TOKEN: ${TELEPHONY_TOKEN:-local-development-token}
+  UI_TIMEZONE: ${UI_TIMEZONE:-Asia/Yekaterinburg}
+x-service: &service
+  image: duty-mvp-app
+  restart: unless-stopped
+  command: ["uvicorn", "application.service:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+  depends_on:
+    db-init: {condition: service_completed_successfully}
+  healthcheck:
+    test: ["CMD", "python", "-c", "import os,urllib.request; urllib.request.urlopen(urllib.request.Request('http://localhost:8000/health',headers={'Authorization':'Bearer '+os.environ['INTERNAL_TOKEN']}))"]
+    interval: 5s
+    timeout: 4s
+    retries: 20
 services:
   db:
     image: postgres:17-alpine
@@ -11,65 +26,95 @@ services:
       POSTGRES_DB: duty
       POSTGRES_USER: duty
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-duty_dev_password}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
+    volumes: [postgres_data:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U duty -d duty"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 15
+  db-init:
+    image: duty-mvp-app
+    command: ["python", "-m", "scripts.migrate"]
+    environment:
+      LEGACY_DATABASE_URL: postgresql+psycopg://duty:${POSTGRES_PASSWORD:-duty_dev_password}@db:5432/duty
+      SERVICE_DB_PASSWORD: ${SERVICE_DB_PASSWORD:-service-dev-password}
+      UI_TIMEZONE: ${UI_TIMEZONE:-Asia/Yekaterinburg}
+    volumes: [telephony_data:/legacy_calls:ro]
+    depends_on:
+      db: {condition: service_healthy}
+    restart: "no"
+  users:
+    <<: *service
+    environment:
+      <<: *internal
+      SERVICE_KIND: users
+      DATABASE_URL: postgresql+psycopg://duty_users:${SERVICE_DB_PASSWORD:-service-dev-password}@db:5432/duty_users
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.org}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin-change-me-2026}
+  duty:
+    <<: *service
+    environment:
+      <<: *internal
+      SERVICE_KIND: duty
+      DATABASE_URL: postgresql+psycopg://duty_duty:${SERVICE_DB_PASSWORD:-service-dev-password}@db:5432/duty_duty
+  incidents:
+    <<: *service
+    environment:
+      <<: *internal
+      SERVICE_KIND: incidents
+      DATABASE_URL: postgresql+psycopg://duty_incidents:${SERVICE_DB_PASSWORD:-service-dev-password}@db:5432/duty_incidents
+  escalation:
+    <<: *service
+    environment:
+      <<: *internal
+      SERVICE_KIND: escalation
+      DATABASE_URL: postgresql+psycopg://duty_escalation:${SERVICE_DB_PASSWORD:-service-dev-password}@db:5432/duty_escalation
   app:
     image: duty-mvp-app
     build: .
-    environment: *app-environment
+    environment:
+      <<: *internal
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports: ["127.0.0.1:8000:8000"]
     depends_on:
-      db:
-        condition: service_healthy
-    ports:
-      - "127.0.0.1:8000:8000"
-    command: ["sh", "-c", "python -m database && exec uvicorn main:app --host 0.0.0.0 --port 8000"]
+      users: {condition: service_healthy}
+      duty: {condition: service_healthy}
+      incidents: {condition: service_healthy}
+      escalation: {condition: service_healthy}
+      telephony: {condition: service_healthy}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/openapi.json')"]
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 5s
-      timeout: 3s
-      retries: 15
-  notifications:
-    image: duty-mvp-app
-    environment: *app-environment
-    command: ["python", "-m", "notifications"]
+      timeout: 4s
+      retries: 20
     restart: unless-stopped
-    depends_on:
-      app:
-        condition: service_healthy
-      telephony:
-        condition: service_healthy
   telephony:
+    image: duty-mvp-telephony
     build:
       context: .
       dockerfile: telephony/Dockerfile
     environment:
-      TELEPHONY_TOKEN: ${TELEPHONY_TOKEN:-local-development-token}
+      <<: *internal
+      DATABASE_URL: postgresql+psycopg://duty_telephony:${SERVICE_DB_PASSWORD:-service-dev-password}@db:5432/duty_telephony
       ESL_HOST: freeswitch
       ESL_PASSWORD: ${ESL_PASSWORD:-local-esl-password}
       SIP_DOMAIN: ${SIP_DOMAIN:-localhost}
       ORIGINATE_TIMEOUT: ${ORIGINATE_TIMEOUT:-30}
       ANSWERED_CALL_DURATION: ${ANSWERED_CALL_DURATION:-15}
-      CALL_DATABASE: /data/calls.sqlite3
       SIP_DIRECTORY: /directory
-    ports:
-      - "127.0.0.1:8001:8001"
     volumes:
-      - telephony_data:/data
       - ./freeswitch/conf/directory/default:/directory
     restart: unless-stopped
     depends_on:
-      freeswitch:
-        condition: service_healthy
+      db-init: {condition: service_completed_successfully}
+      users: {condition: service_healthy}
+      freeswitch: {condition: service_healthy}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8001/health')"]
       interval: 5s
-      timeout: 3s
-      retries: 15
+      timeout: 4s
+      retries: 20
   freeswitch:
     image: safarov/freeswitch:1.10.12
     entrypoint: ["/bin/sh", "/opt/duty/entrypoint.sh"]

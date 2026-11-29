@@ -10,3 +10,5 @@ __pycache__
 *.docx
 *.sqlite3*
 tests
+backups
+freeswitch/conf/directory/default/employee-*.xml
