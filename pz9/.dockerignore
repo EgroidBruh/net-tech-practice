@@ -11,5 +11,6 @@ __pycache__
 .~lock.*#
 *.sqlite3*
 tests
+test-results
 backups
 freeswitch/conf/directory/default/employee-*.xml

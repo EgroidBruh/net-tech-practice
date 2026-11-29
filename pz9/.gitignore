@@ -3,6 +3,9 @@ __pycache__/
 .env
 .venv/
 .pytest_cache/
+.test-wheels/
+test-results/*
+!test-results/.gitkeep
 .~lock.*#
 *.sqlite3*
 freeswitch/conf/directory/default/employee-*.xml
