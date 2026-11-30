@@ -1,0 +1,16 @@
+services:
+  app:
+    ports: !reset []
+  telephony:
+    user: "0:0"
+    volumes:
+      - test_directory:/directory
+    environment:
+      ORIGINATE_TIMEOUT: 3
+      ANSWERED_CALL_DURATION: 3
+  freeswitch:
+    ports: !reset []
+    volumes:
+      - test_directory:/etc/freeswitch/directory/default:ro
+volumes:
+  test_directory:
