@@ -133,14 +133,14 @@ services:
       ESL_PASSWORD: ${ESL_PASSWORD:-local-esl-password}
       SIP_PASSWORD: ${SIP_PASSWORD:-local-sip-password}
       SIP_DOMAIN: ${SIP_DOMAIN:-localhost}
-      FREESWITCH_EXTERNAL_IP: ${FREESWITCH_EXTERNAL_IP:-127.0.0.1}
+      FREESWITCH_EXTERNAL_IP: 127.0.0.1
     volumes:
       - ./freeswitch:/opt/duty:ro
       - ./freeswitch/conf/directory/default:/etc/freeswitch/directory/default:ro
     ports:
-      - "${SIP_BIND_IP:-127.0.0.1}:5060:5060/udp"
-      - "${SIP_BIND_IP:-127.0.0.1}:5060:5060/tcp"
-      - "${SIP_BIND_IP:-127.0.0.1}:16384-16404:16384-16404/udp"
+      - "0.0.0.0:5060:5060/udp"
+      - "0.0.0.0:5060:5060/tcp"
+      - "0.0.0.0:16384-16404:16384-16404/udp"
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "fs_cli -H 127.0.0.1 -p \"$$ESL_PASSWORD\" -x status | grep -q '^UP'"]

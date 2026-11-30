@@ -13,3 +13,4 @@ backups/
 tests/*
 pytest.ini
 README.md
+*.docx
